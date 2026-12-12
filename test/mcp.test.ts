@@ -851,3 +851,68 @@ describe('tools', () => {
     expect(JSON.stringify(response.result?.content)).toContain('not a valid duration');
   });
 });
+
+describe('the workout card (MCP Apps)', () => {
+  const URI = 'ui://workout-mcp/workout-card.html';
+  const DAY = shiftDate(today(), 2);
+  const workout = {
+    date: DAY,
+    name: '8x400m',
+    steps: [
+      { name: 'Warmup', goal_s: 600 },
+      { repeat: 8, steps: [{ name: 'Fast', goal_meters: 400 }] },
+    ],
+  };
+
+  it('names the card on the workout tools, and on no other', async () => {
+    const { tools } = (await rpc('tools/list')).result as {
+      tools: Array<{ name: string; _meta?: { ui?: { resourceUri?: string } } }>;
+    };
+    const withCard = tools.filter((t) => t._meta?.ui?.resourceUri === URI).map((t) => t.name);
+    expect(withCard.sort()).toEqual(
+      ['complete_workout', 'create_workout', 'get_workout', 'reschedule_workout', 'update_workout'],
+    );
+  });
+
+  it('serves the card as an MCP App, listed beside the skill', async () => {
+    const { resources } = (await rpc('resources/list')).result as { resources: Array<{ uri: string; mimeType: string }> };
+    expect(resources).toContainEqual(expect.objectContaining({ uri: URI, mimeType: 'text/html;profile=mcp-app' }));
+
+    const { contents } = (await rpc('resources/read', { uri: URI })).result as {
+      contents: Array<{ uri: string; mimeType: string; text: string }>;
+    };
+    expect(contents[0]).toMatchObject({ uri: URI, mimeType: 'text/html;profile=mcp-app' });
+    expect(contents[0].text).toMatch(/^<!doctype html>/);
+    expect(contents[0].text).toContain('ui/initialize');
+  });
+
+  it('hands the card the whole plan, while the model gets the brief', async () => {
+    const response = await rpc('tools/call', { name: 'create_workout', arguments: workout });
+    const result = response.result as {
+      structuredContent: Record<string, unknown>;
+      _meta: { 'workout-mcp/view': { workouts: Array<Record<string, unknown>> } };
+    };
+    expect(result.structuredContent).not.toHaveProperty('steps');
+
+    const [card] = result._meta['workout-mcp/view'].workouts;
+    expect(card).toMatchObject({ id: result.structuredContent.id, name: '8x400m', steps: workout.steps });
+    expect(card.summary).toContain('8x');
+    expect(card.url).toBe(`${BASE}/workout/${result.structuredContent.id}`);
+  });
+
+  it('carries no view on a tool without a card, nor over REST', async () => {
+    await callTool('create_workout', workout);
+    const listed = (await rpc('tools/call', { name: 'list_workouts', arguments: {} })).result as Record<string, unknown>;
+    expect(listed).not.toHaveProperty('_meta.workout-mcp/view');
+
+    const rest = await SELF.fetch(`${BASE}/api/tools/get_workout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: DAY }),
+    });
+    const body = (await rest.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ name: '8x400m' });
+    expect(body).not.toHaveProperty('workouts');
+    expect(body).not.toHaveProperty('url');
+  });
+});

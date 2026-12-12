@@ -5,3 +5,9 @@ declare module '*.md' {
   const content: string;
   export default content;
 }
+
+// An MCP Apps view, served whole from resources/read. See docs/mcp.md.
+declare module '*.view.html' {
+  const content: string;
+  export default content;
+}

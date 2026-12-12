@@ -556,11 +556,58 @@ export function presentBrief(workout: Workout, baseUrl?: string) {
 }
 
 /**
- * Only ever used to build a link a caller can follow, which `list_recorded_workouts` is
- * the one tool to return — see docs/mcp.md — because what it points at is signed rather
- * than credential-bound.
+ * The tools that answer with a workout card as well as a result. A host that renders MCP
+ * Apps draws `WORKOUT_VIEW_URI` with the view; the model reads only the result. See
+ * docs/mcp.md.
  */
+export const WORKOUT_VIEW_TOOLS: ReadonlySet<string> = new Set([
+  'get_workout', 'create_workout', 'update_workout', 'reschedule_workout', 'complete_workout',
+]);
+
+/** The workouts the card draws, in full, each with its dashboard link. */
+export type WorkoutView = { workouts: Array<ReturnType<typeof present> & { url: string }> };
+
+/** A result and what the card draws of it, which may be more than the model is sent. */
+class WithView {
+  constructor(readonly result: unknown, readonly view: WorkoutView) {}
+}
+
+const viewed = (result: unknown, workouts: Workout[], origin: string): WithView =>
+  new WithView(result, {
+    // Behind the athlete's own sign-in, so it works for the one person who sees the card.
+    workouts: workouts.map((w) => ({ ...present(w), url: `${origin}/workout/${encodeURIComponent(w.id)}` })),
+  });
+
+/** What REST answers with: the result alone. */
 export async function callTool(
+  name: string,
+  rawArgs: unknown,
+  env: Env,
+  user: User,
+  origin: string,
+): Promise<unknown> {
+  const out = await runTool(name, rawArgs, env, user, origin);
+  return out instanceof WithView ? out.result : out;
+}
+
+/** What MCP answers with: the result, and the card's data where the tool has one. */
+export async function callToolWithView(
+  name: string,
+  rawArgs: unknown,
+  env: Env,
+  user: User,
+  origin: string,
+): Promise<{ result: unknown; view?: WorkoutView }> {
+  const out = await runTool(name, rawArgs, env, user, origin);
+  return out instanceof WithView ? { result: out.result, view: out.view } : { result: out };
+}
+
+/**
+ * `origin` is only ever used to build a link a caller can follow, which
+ * `list_recorded_workouts` is the one tool to return — see docs/mcp.md — because what it
+ * points at is signed rather than credential-bound.
+ */
+async function runTool(
   name: string,
   rawArgs: unknown,
   env: Env,
@@ -589,23 +636,24 @@ export async function callTool(
       if (typeof args.id === 'string' && args.id !== '') {
         const workout = await db.getWorkout(env, user.id, args.id);
         if (!workout) throw new ToolError(missing(args.id));
-        return present(workout);
+        return viewed(present(workout), [workout], origin);
       }
       const date = parseDate(requireString(args, 'date'), 'date');
       const onDate = await db.listWorkouts(env, user.id, date, date, db.MCP_HISTORY_DAYS);
       if (onDate.length === 0) throw new ToolError(`no workouts on ${date}`);
       if (onDate.length > 1) {
-        return {
+        const result = {
           message: `${onDate.length} workouts on ${date}; pass an id to pick one`,
           workouts: onDate.map((w) => present(w)),
         };
+        return viewed(result, onDate, origin);
       }
-      return present(onDate[0]);
+      return viewed(present(onDate[0]), [onDate[0]], origin);
     }
 
     case 'create_workout': {
       const workout = await plan.createWorkout(env, user, parseWorkout(args));
-      return presentBrief(workout);
+      return viewed(presentBrief(workout), [workout], origin);
     }
 
     case 'update_workout': {
@@ -614,7 +662,7 @@ export async function callTool(
 
       const workout = await plan.replaceWorkout(env, user, id, parseWorkout(rest), parseChangeReason(reason));
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return viewed(presentBrief(workout), [workout], origin);
     }
 
     case 'reschedule_workout': {
@@ -623,7 +671,7 @@ export async function callTool(
 
       const workout = await plan.moveWorkout(env, user, id, toDate, parseChangeReason(args.change_reason));
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return viewed(presentBrief(workout), [workout], origin);
     }
 
     case 'delete_workout': {
@@ -654,7 +702,7 @@ export async function callTool(
 
       const workout = await plan.setCompleted(env, user, id, completedAt);
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return viewed(presentBrief(workout), [workout], origin);
     }
 
     case 'comment_workout': {

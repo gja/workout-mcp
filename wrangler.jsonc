@@ -19,7 +19,8 @@
 		{
 			"type": "Text",
 			"globs": [
-				"**/*.md"
+				"**/*.md",
+				"**/*.view.html"
 			],
 			"fallthrough": true
 		}

@@ -104,6 +104,26 @@ document the athlete wrote in full.
 plan. The hints only
 shape presentation; the server checks everything regardless.
 
+## The workout card (MCP Apps)
+
+A host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+draws a card beside `get_workout`, `create_workout`, `update_workout`, `reschedule_workout`
+and `complete_workout`: the name, the day, the planned totals, one row per step with repeats
+grouped, the notes, and a button that opens the workout on the dashboard. A host that does
+not ignores it, and nothing else about these tools changes.
+
+Each of those tools names `ui://workout-mcp/workout-card.html` in its `_meta.ui.resourceUri`
+(and the flat `ui/resourceUri` older hosts read). `resources/read` serves that page as
+`text/html;profile=mcp-app`: one file, `src/views/workout-card.view.html`, with no
+dependencies and a CSP that allows no network, because it fetches nothing. The host hands it
+the tool result over `postMessage`, and it takes the host's theme from `ui/initialize`.
+
+**The card's data travels in the result's `_meta`, under `workout-mcp/view`**, which a host
+does not put in front of the model. So a write still answers the model with the brief while
+the card draws the whole plan, and the dashboard link it carries is not a URL the model is
+handed — it sits behind the athlete's own sign-in, and the athlete is the one person who sees
+the card. REST answers with the result alone.
+
 ## Prompts
 
 `prompts/list` and `prompts/get`, advertised in `initialize`. There is one,
