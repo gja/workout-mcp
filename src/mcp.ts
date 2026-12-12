@@ -14,8 +14,8 @@ import {
 import { ONBOARDING, promptMessages } from './prompts';
 import { SKILLS_EXTENSION, findSkill, listResources, listSkills, readResource } from './skills';
 import { Unavailable } from './errors';
-import { TOOLS, WORKOUT_VIEW_TOOLS, callToolWithView, isCallerError } from './tools';
-import WORKOUT_CARD from './views/workout-card.view.html';
+import { TOOLS, callToolWithView, isCallerError } from './tools';
+import CARD from './views/card.view.html';
 import type { Env, User } from './db';
 
 const SERVER_INFO = { name: 'workout-mcp', version: '0.1.0' };
@@ -80,15 +80,15 @@ const schemaFor = (tool: (typeof TOOLS)[number]) => {
 const skillsCacheHint = (era: 'legacy' | 'modern') => (era === 'modern' ? CACHE_HINT : {});
 
 /**
- * MCP Apps: a tool naming a `ui://` resource is drawn by a host that supports the
- * extension, with the result's `_meta[VIEW_KEY]` as its data. A host that does not
+ * MCP Apps: every tool names one `ui://` card, drawn by a host that supports the
+ * extension with the result's `_meta[VIEW_KEY]` as its data. A host that does not
  * ignores both. See docs/mcp.md.
  */
-const WORKOUT_VIEW_URI = 'ui://workout-mcp/workout-card.html';
+const CARD_URI = 'ui://workout-mcp/card.html';
 const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 const VIEW_KEY = 'workout-mcp/view';
 // The nested key is the spec's; the flat one is what hosts read before it settled.
-const VIEW_META = { ui: { resourceUri: WORKOUT_VIEW_URI }, 'ui/resourceUri': WORKOUT_VIEW_URI };
+const VIEW_META = { ui: { resourceUri: CARD_URI }, 'ui/resourceUri': CARD_URI };
 
 /** One server per request: it closes over the athlete the token resolved to. */
 function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'modern'): McpServer {
@@ -119,7 +119,7 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
         description: tool.description,
         annotations: tool.annotations,
         inputSchema: schemaFor(tool),
-        ...(WORKOUT_VIEW_TOOLS.has(tool.name) ? { _meta: VIEW_META } : {}),
+        _meta: VIEW_META,
       },
       async (args) => {
         try {
@@ -131,7 +131,7 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
             structuredContent: result as Record<string, unknown>,
             // For the card only: `_meta` is not put in front of the model, so a write can
             // draw the whole plan while still answering with the brief.
-            ...(view ? { _meta: { [VIEW_KEY]: view } } : {}),
+            _meta: { [VIEW_KEY]: view },
           };
         } catch (error) {
           // A tool that refused its input is a successful call carrying
@@ -168,17 +168,17 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
   }
 
   server.registerResource(
-    'workout-card',
-    WORKOUT_VIEW_URI,
+    'card',
+    CARD_URI,
     {
-      title: 'Workout card',
+      title: 'WorkoutsMCP card',
       mimeType: MCP_APP_MIME_TYPE,
       cacheHint: CACHE_HINT,
       // Nothing to fetch and nowhere to send it: the data comes over postMessage.
       _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: false } },
     },
     async (uri: URL) => ({
-      contents: [{ uri: uri.href, mimeType: MCP_APP_MIME_TYPE, text: WORKOUT_CARD }],
+      contents: [{ uri: uri.href, mimeType: MCP_APP_MIME_TYPE, text: CARD }],
     }),
   );
 
