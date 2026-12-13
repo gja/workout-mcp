@@ -303,14 +303,20 @@ async function route(query: RouteQuery) {
 
 /** What the tool answers: the route in numbers, a link to the file, and the line only if a map wants it. */
 export async function planRoute(env: Env, query: RouteQuery, origin: string, now: Date = new Date()) {
+  return (await planRouteWithShape(env, query, origin, now)).result;
+}
+
+/** The answer, and the line it follows for a card to draw. */
+export async function planRouteWithShape(env: Env, query: RouteQuery, origin: string, now: Date = new Date()) {
   const { summary, vertices } = await route(query);
   const link = await signLink(env, query, origin, now);
-  return {
+  const result = {
     ...summary,
     gpx_url: link.url,
     expires_at: link.expires_at,
     ...(query.geojson ? { geojson: toGeoJson(vertices) } : {}),
   };
+  return { result, vertices };
 }
 
 // --- The signed link ---------------------------------------------------------

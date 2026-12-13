@@ -14,7 +14,9 @@ import {
 import { ONBOARDING, promptMessages } from './prompts';
 import { SKILLS_EXTENSION, findSkill, listResources, listSkills, readResource } from './skills';
 import { Unavailable } from './errors';
-import { TOOLS, callTool, isCallerError } from './tools';
+import { TOOLS, callToolWithView, isCallerError } from './tools';
+import CARD from './views/card.view.html?view';
+import { VIEW_KEY } from './views/types';
 import type { Env, User } from './db';
 
 const SERVER_INFO = { name: 'workout-mcp', version: '0.1.0' };
@@ -78,6 +80,12 @@ const schemaFor = (tool: (typeof TOOLS)[number]) => {
  */
 const skillsCacheHint = (era: 'legacy' | 'modern') => (era === 'modern' ? CACHE_HINT : {});
 
+/** MCP Apps: every tool names this card, drawn from the result's `_meta[VIEW_KEY]`. See docs/mcp.md. */
+const CARD_URI = 'ui://workout-mcp/card.html';
+const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
+// The nested key is the spec's; the flat one is what hosts read before it settled.
+const VIEW_META = { ui: { resourceUri: CARD_URI }, 'ui/resourceUri': CARD_URI };
+
 /** One server per request: it closes over the athlete the token resolved to. */
 function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'modern'): McpServer {
   const server = new McpServer(SERVER_INFO, {
@@ -107,15 +115,18 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
         description: tool.description,
         annotations: tool.annotations,
         inputSchema: schemaFor(tool),
+        _meta: VIEW_META,
       },
       async (args) => {
         try {
-          const result = await callTool(tool.name, args, env, user, origin);
+          const { result, view } = await callToolWithView(tool.name, args, env, user, origin);
           return {
             // Not pretty-printed: the indentation is ~39% of the tokens a caller is
             // charged for a stats read, and no reader of this text needs the columns.
             content: [{ type: 'text' as const, text: JSON.stringify(result) }],
             structuredContent: result as Record<string, unknown>,
+            // Never put in front of the model, so a card can draw more than the answer says.
+            _meta: { [VIEW_KEY]: view },
           };
         } catch (error) {
           // A tool that refused its input is a successful call carrying
@@ -150,6 +161,21 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
       }),
     );
   }
+
+  server.registerResource(
+    'card',
+    CARD_URI,
+    {
+      title: 'WorkoutsMCP card',
+      mimeType: MCP_APP_MIME_TYPE,
+      cacheHint: CACHE_HINT,
+      // Nothing to fetch and nowhere to send it: the data comes over postMessage.
+      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: false } },
+    },
+    async (uri: URL) => ({
+      contents: [{ uri: uri.href, mimeType: MCP_APP_MIME_TYPE, text: CARD }],
+    }),
+  );
 
   // Not spec vocabulary, so the two methods are registered as custom ones. `params` must
   // be a Standard Schema, hence `fromJsonSchema`.

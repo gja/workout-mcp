@@ -2,7 +2,9 @@
 // reads before writing a workout, so they carry the examples. See docs/mcp.md.
 
 import { base64Encode, encodeWorkoutFit, fitDownloadName } from './fit';
-import { describeWorkout, plannedTotals } from './describe';
+import { describeWorkout, plannedTotals, stepRows } from './describe';
+import { resolveSteps } from './resolve';
+import type { CardNote, CardWorkout, View, ViewBody } from './views/types';
 import * as db from './db';
 import type { Env, User } from './db';
 import * as context from './context';
@@ -555,11 +557,42 @@ export function presentBrief(workout: Workout, baseUrl?: string) {
   return { ...rest, ...(baseUrl ? urls(workout, baseUrl) : {}) };
 }
 
-/**
- * Only ever used to build a link a caller can follow, which `list_recorded_workouts` is
- * the one tool to return — see docs/mcp.md — because what it points at is signed rather
- * than credential-bound.
- */
+/** A result and what the card draws of it, which may be more than the model is sent. */
+class WithView {
+  constructor(readonly result: unknown, readonly view: View) {}
+}
+
+/** Behind the athlete's sign-in, which suits the one person who sees a card. */
+const dashboard = (origin: string, workout?: Workout): string =>
+  workout ? `${origin}/workout/${encodeURIComponent(workout.id)}` : `${origin}/`;
+
+/** Rows in place of `steps` and `summary`, which say the same thing twice over. */
+const cardWorkout = (workout: Workout, origin: string): CardWorkout => {
+  const { steps, summary: _summary, ...rest } = present(workout);
+  return { ...rest, url: dashboard(origin, workout), rows: stepRows(resolveSteps(steps)) };
+};
+
+const viewed = (result: unknown, origin: string, body: ViewBody, about?: Workout): WithView =>
+  new WithView(result, { ...body, open_url: dashboard(origin, about) } as View);
+
+/** A list links to the dashboard; an answer about one workout, to that workout. */
+const workoutsView = (result: unknown, workouts: Workout[], origin: string, extra: { notes?: CardNote[]; message?: string } = {}) =>
+  viewed(
+    result,
+    origin,
+    { kind: 'workouts', workouts: workouts.map((w) => cardWorkout(w, origin)), ...extra },
+    workouts.length === 1 && !extra.notes ? workouts[0] : undefined,
+  );
+
+/** A route's line, thinned for drawing: a card needs its shape, not every vertex. */
+const MAX_CARD_POINTS = 400;
+const thin = (points: Array<{ lat: number; lon: number }>): Array<[number, number]> => {
+  const step = Math.max(1, Math.ceil(points.length / MAX_CARD_POINTS));
+  const kept = points.filter((_, i) => i % step === 0 || i === points.length - 1);
+  return kept.map((p) => [p.lat, p.lon]);
+};
+
+/** What REST answers with: the result alone. */
 export async function callTool(
   name: string,
   rawArgs: unknown,
@@ -567,11 +600,36 @@ export async function callTool(
   user: User,
   origin: string,
 ): Promise<unknown> {
+  return (await runTool(name, rawArgs, env, user, origin)).result;
+}
+
+/** What MCP answers with: the result, and the card's data. */
+export async function callToolWithView(
+  name: string,
+  rawArgs: unknown,
+  env: Env,
+  user: User,
+  origin: string,
+): Promise<{ result: unknown; view: View }> {
+  return await runTool(name, rawArgs, env, user, origin);
+}
+
+/** `origin` builds the card's links, and the signed ones docs/mcp.md allows in a result. */
+async function runTool(
+  name: string,
+  rawArgs: unknown,
+  env: Env,
+  user: User,
+  origin: string,
+): Promise<WithView> {
   const args = asObject(rawArgs);
 
   // One tool per context document, all answered the same way. See src/context.ts.
   const contextKind = CONTEXT_READ_TOOLS[name];
-  if (contextKind) return await context.readContext(env, user.id, contextKind);
+  if (contextKind) {
+    const document = await context.readContext(env, user.id, contextKind);
+    return viewed(document, origin, documentView(document));
+  }
 
   switch (name) {
     case 'list_workouts': {
@@ -581,7 +639,7 @@ export async function callTool(
         db.listWorkouts(env, user.id, from, to, db.MCP_HISTORY_DAYS),
         db.listNotes(env, user.id, from, to, db.MCP_HISTORY_DAYS),
       ]);
-      return { workouts: workouts.map((w) => present(w)), notes };
+      return workoutsView({ workouts: workouts.map((w) => present(w)), notes }, workouts, origin, { notes });
     }
 
     case 'get_workout': {
@@ -589,23 +647,24 @@ export async function callTool(
       if (typeof args.id === 'string' && args.id !== '') {
         const workout = await db.getWorkout(env, user.id, args.id);
         if (!workout) throw new ToolError(missing(args.id));
-        return present(workout);
+        return workoutsView(present(workout), [workout], origin);
       }
       const date = parseDate(requireString(args, 'date'), 'date');
       const onDate = await db.listWorkouts(env, user.id, date, date, db.MCP_HISTORY_DAYS);
       if (onDate.length === 0) throw new ToolError(`no workouts on ${date}`);
       if (onDate.length > 1) {
-        return {
+        const result = {
           message: `${onDate.length} workouts on ${date}; pass an id to pick one`,
           workouts: onDate.map((w) => present(w)),
         };
+        return workoutsView(result, onDate, origin, { message: result.message });
       }
-      return present(onDate[0]);
+      return workoutsView(present(onDate[0]), onDate, origin);
     }
 
     case 'create_workout': {
       const workout = await plan.createWorkout(env, user, parseWorkout(args));
-      return presentBrief(workout);
+      return workoutsView(presentBrief(workout), [workout], origin);
     }
 
     case 'update_workout': {
@@ -614,7 +673,7 @@ export async function callTool(
 
       const workout = await plan.replaceWorkout(env, user, id, parseWorkout(rest), parseChangeReason(reason));
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return workoutsView(presentBrief(workout), [workout], origin);
     }
 
     case 'reschedule_workout': {
@@ -623,14 +682,15 @@ export async function callTool(
 
       const workout = await plan.moveWorkout(env, user, id, toDate, parseChangeReason(args.change_reason));
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return workoutsView(presentBrief(workout), [workout], origin);
     }
 
     case 'delete_workout': {
       const id = requireString(args, 'id');
       const deleted = await plan.deleteWorkout(env, user, id);
       if (!deleted) throw new ToolError(missing(id));
-      return { deleted: true, date: deleted.date, id };
+      const { date, name: title, sport } = deleted;
+      return viewed({ deleted: true, date, id }, origin, { kind: 'deleted', workout: { id, date, name: title, sport } });
     }
 
     case 'complete_workout': {
@@ -654,7 +714,7 @@ export async function callTool(
 
       const workout = await plan.setCompleted(env, user, id, completedAt);
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return workoutsView(presentBrief(workout), [workout], origin);
     }
 
     case 'comment_workout': {
@@ -663,7 +723,7 @@ export async function callTool(
 
       const workout = await plan.setComment(env, user, id, parseComment(args.comment));
       if (!workout) throw new ToolError(missing(id));
-      return presentBrief(workout);
+      return workoutsView(presentBrief(workout), [workout], origin);
     }
 
     case 'save_note': {
@@ -671,24 +731,28 @@ export async function callTool(
       if (typeof args.text === 'string' && args.text.trim() === '') {
         if (!id) throw new ToolError('empty text deletes a note, so it needs the id of one');
         if (!(await db.deleteNote(env, user.id, id))) throw new ToolError(`no note ${id}`);
-        return { deleted: true, id };
+        return viewed({ deleted: true, id }, origin, { kind: 'note', note: { id }, deleted: true });
       }
       const { id: _id, ...fields } = args;
       const note = await db.putNote(env, user.id, parseNote(fields), id);
       if (!note) throw new ToolError(`no note ${id}`);
-      return note;
+      return viewed(note, origin, { kind: 'note', note });
     }
     case 'export_workout_fit': {
       const id = requireString(args, 'id');
       const workout = await db.getWorkout(env, user.id, id);
       if (!workout) throw new ToolError(missing(id));
       const bytes = encodeWorkoutFit(workout);
-      return {
-        filename: fitDownloadName(workout),
+      const filename = fitDownloadName(workout);
+      const result = {
+        filename,
         content_type: 'application/vnd.ant.fit',
         bytes: bytes.length,
         base64: base64Encode(bytes),
       };
+      // Not the bytes: the card names the file, and the dashboard is where it downloads.
+      const about = { name: workout.name, date: workout.date, sport: workout.sport };
+      return viewed(result, origin, { kind: 'file', filename, bytes: bytes.length, workout: about }, workout);
     }
 
     case 'get_workout_stats': {
@@ -699,7 +763,11 @@ export async function callTool(
         db.getStats(env, user.id, id),
         db.getWorkout(env, user.id, id),
       ]);
-      if (stats) return { ...stats, laps: leanLaps(stats.laps), comment: workout?.comment ?? null };
+      if (stats) {
+        const result = { ...stats, laps: leanLaps(stats.laps), comment: workout?.comment ?? null };
+        const card = workout ? cardWorkout(workout, origin) : null;
+        return viewed(result, origin, { kind: 'stats', workout: card, stats: result }, workout ?? undefined);
+      }
 
       if (!workout) throw new ToolError(missing(id));
       throw new ToolError(
@@ -717,23 +785,40 @@ export async function callTool(
         );
       }
       if (typeof args.markdown !== 'string') throw new ToolError('markdown is required');
-      return await context.saveContext(env, user.id, args.kind, args.markdown);
+      const saved = await context.saveContext(env, user.id, args.kind, args.markdown);
+      return viewed(saved, origin, documentView(saved, true));
     }
 
     case 'get_onboarding_instructions':
-      return { markdown: ONBOARDING_INSTRUCTIONS };
+      return viewed({ markdown: ONBOARDING_INSTRUCTIONS }, origin, {
+        kind: 'document',
+        title: 'Getting started',
+        markdown: ONBOARDING_INSTRUCTIONS,
+      });
 
-    case 'list_recorded_workouts':
-      return await recordings.list(env, user, recordings.parseQuery(args), origin);
+    case 'list_recorded_workouts': {
+      const listing = await recordings.list(env, user, recordings.parseQuery(args), origin);
+      return viewed(listing, origin, { kind: 'recordings', listing });
+    }
 
-    case 'plan_route':
+    case 'plan_route': {
       if (!linksConfigured(env)) throw new LinksUnavailable();
-      return await route.planRoute(env, route.parseRouteQuery(args), origin);
+      const { result, vertices } = await route.planRouteWithShape(env, route.parseRouteQuery(args), origin);
+      return viewed(result, origin, { kind: 'route', route: result, points: thin(vertices) });
+    }
 
     default:
       throw new ToolError(`unknown tool "${name}"`);
   }
 }
+
+const documentView = (document: context.ContextDocument, saved = false): ViewBody => ({
+  kind: 'document',
+  title: document.label,
+  markdown: document.markdown,
+  purpose: document.purpose,
+  ...(saved ? { saved } : {}),
+});
 
 /** Caller-visible errors get a 400; everything else is ours. */
 export const isCallerError = (error: unknown): error is Error =>

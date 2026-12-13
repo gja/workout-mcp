@@ -104,6 +104,40 @@ document the athlete wrote in full.
 plan. The hints only
 shape presentation; the server checks everything regardless.
 
+## The card (MCP Apps)
+
+A host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+draws a card beside every tool's answer, ending in **Open in WorkoutsMCP**: the workout it is
+about, or the dashboard. A host that does not ignores it, and nothing else about the tools
+changes. One card, drawn per `kind`:
+
+| Kind | Tools | Draws |
+| --- | --- | --- |
+| `workouts` | the workout reads and writes, `list_workouts` | one or two in full, steps and all; a range as rows, with its notes |
+| `deleted` | `delete_workout` | what was deleted |
+| `note` | `save_note` | the note and its days |
+| `file` | `export_workout_fit` | the file's name and size, not its bytes |
+| `stats` | `get_workout_stats` | session totals and a lap table |
+| `document` | the context readers, `update_context`, `get_onboarding_instructions` | the Markdown, clipped when long |
+| `recordings` | `list_recorded_workouts` | the sessions, and the signed `.zip` |
+| `route` | `plan_route` | the line to scale, the turns, and the signed GPX |
+
+Every tool names `ui://workout-mcp/card.html` in its `_meta.ui.resourceUri` (and the flat
+`ui/resourceUri` older hosts read). `resources/read` serves that page as
+`text/html;profile=mcp-app`: `src/views/card.view.html` with `src/views/card.ts` bundled into
+it at build time by `vite-markdown.ts`, under a CSP that allows no network, because it fetches
+nothing — the route is drawn without map tiles for that reason. The script formats with the
+dashboard's own `src/client/format.ts`, so a card and the dashboard read the same, and both
+sides compile against the shape in `src/views/types.ts`. It is imported with a `?view` query
+because the Cloudflare plugin would otherwise take any `.html` import as raw text. The host hands it the tool result over `postMessage`, and it takes the
+host's theme from `ui/initialize`. A refused call is drawn as its message.
+
+**The card's data travels in the result's `_meta`, under `workout-mcp/view`**, which a host
+does not put in front of the model. So a write still answers the model with the brief while
+the card draws the whole plan, with its steps as structured rows rather than the summary's prose, and the dashboard link it carries is not a URL the model is
+handed — it sits behind the athlete's own sign-in, and the athlete is the one person who sees
+the card. A route's line is thinned to at most 400 points. REST answers with the result alone.
+
 ## Prompts
 
 `prompts/list` and `prompts/get`, advertised in `initialize`. There is one,
