@@ -4,6 +4,7 @@ import { METRES_PER_MILE, formatDuration, speedToPace } from './units';
 import { resolveSteps } from './resolve';
 import type { Duration, HrValue, PowerValue, ResolvedStep, Target } from './resolve';
 import type { PlanStep, Workout } from './workout';
+import type { StepRow } from './views/types';
 
 const hr = (v: HrValue): string => (v.unit === 'percent' ? `${v.value}% max HR` : `${v.value} bpm`);
 const power = (v: PowerValue): string => (v.unit === 'percent' ? `${v.value}% FTP` : `${v.value} W`);
@@ -51,23 +52,27 @@ function describeTarget(target: Target): string | null {
   }
 }
 
-/** One line per step, indented inside repeats. */
-export function describeSteps(steps: ResolvedStep[], indent = ''): string[] {
-  const lines: string[] = [];
-  for (const step of steps) {
-    if (step.kind === 'repeat') {
-      lines.push(`${indent}${step.times}x`);
-      lines.push(...describeSteps(step.steps, `${indent}  `));
-      continue;
-    }
+/** A step as a card draws it: the same words as the summary, kept apart. */
+export function stepRows(steps: ResolvedStep[]): StepRow[] {
+  return steps.map((step): StepRow => {
+    if (step.kind === 'repeat') return { kind: 'repeat', times: step.times, rows: stepRows(step.steps) };
     const targets = [step.target, step.secondary_target]
       .filter((target): target is Target => target !== undefined)
       .map(describeTarget)
-      .filter(Boolean);
-    const label = step.name ?? step.intensity;
-    lines.push(`${indent}${label}: ${describeDuration(step.duration)}${targets.length ? ` @ ${targets.join(' + ')}` : ''}`);
-  }
-  return lines;
+      .filter((text): text is string => text !== null);
+    return { kind: 'step', label: step.name ?? step.intensity, intensity: step.intensity, duration: describeDuration(step.duration), targets };
+  });
+}
+
+/** One line per step, indented inside repeats. */
+export function describeSteps(steps: ResolvedStep[], indent = ''): string[] {
+  const lines = (rows: StepRow[], at: string): string[] =>
+    rows.flatMap((row) =>
+      row.kind === 'repeat'
+        ? [`${at}${row.times}x`, ...lines(row.rows, `${at}  `)]
+        : [`${at}${row.label}: ${row.duration}${row.targets.length ? ` @ ${row.targets.join(' + ')}` : ''}`],
+    );
+  return lines(stepRows(steps), indent);
 }
 
 export function describeWorkout(workout: Pick<Workout, 'date' | 'name' | 'sport' | 'sub_sport' | 'tags' | 'steps'>): string {

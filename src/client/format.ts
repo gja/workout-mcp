@@ -25,7 +25,7 @@ export function plannedSummary(planned: PlannedTotals | undefined): string {
 }
 
 /** "running, treadmill" — the sub-sport spelled out when there is one. */
-export const formatSport = (workout: Workout): string =>
+export const formatSport = (workout: Pick<Workout, 'sport' | 'sub_sport'>): string =>
   workout.sub_sport ? `${workout.sport}, ${workout.sub_sport.replace(/_/g, ' ')}` : workout.sport;
 
 /** The server's summary minus its first line, which is a header. */

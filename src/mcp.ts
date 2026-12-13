@@ -15,7 +15,8 @@ import { ONBOARDING, promptMessages } from './prompts';
 import { SKILLS_EXTENSION, findSkill, listResources, listSkills, readResource } from './skills';
 import { Unavailable } from './errors';
 import { TOOLS, callToolWithView, isCallerError } from './tools';
-import CARD from './views/card.view.html';
+import CARD from './views/card.view.html?view';
+import { VIEW_KEY } from './views/types';
 import type { Env, User } from './db';
 
 const SERVER_INFO = { name: 'workout-mcp', version: '0.1.0' };
@@ -79,14 +80,9 @@ const schemaFor = (tool: (typeof TOOLS)[number]) => {
  */
 const skillsCacheHint = (era: 'legacy' | 'modern') => (era === 'modern' ? CACHE_HINT : {});
 
-/**
- * MCP Apps: every tool names one `ui://` card, drawn by a host that supports the
- * extension with the result's `_meta[VIEW_KEY]` as its data. A host that does not
- * ignores both. See docs/mcp.md.
- */
+/** MCP Apps: every tool names this card, drawn from the result's `_meta[VIEW_KEY]`. See docs/mcp.md. */
 const CARD_URI = 'ui://workout-mcp/card.html';
 const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
-const VIEW_KEY = 'workout-mcp/view';
 // The nested key is the spec's; the flat one is what hosts read before it settled.
 const VIEW_META = { ui: { resourceUri: CARD_URI }, 'ui/resourceUri': CARD_URI };
 
@@ -129,8 +125,7 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
             // charged for a stats read, and no reader of this text needs the columns.
             content: [{ type: 'text' as const, text: JSON.stringify(result) }],
             structuredContent: result as Record<string, unknown>,
-            // For the card only: `_meta` is not put in front of the model, so a write can
-            // draw the whole plan while still answering with the brief.
+            // Never put in front of the model, so a card can draw more than the answer says.
             _meta: { [VIEW_KEY]: view },
           };
         } catch (error) {

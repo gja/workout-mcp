@@ -2,7 +2,9 @@
 // reads before writing a workout, so they carry the examples. See docs/mcp.md.
 
 import { base64Encode, encodeWorkoutFit, fitDownloadName } from './fit';
-import { describeWorkout, plannedTotals } from './describe';
+import { describeWorkout, plannedTotals, stepRows } from './describe';
+import { resolveSteps } from './resolve';
+import type { CardNote, CardWorkout, View, ViewBody } from './views/types';
 import * as db from './db';
 import type { Env, User } from './db';
 import * as context from './context';
@@ -555,49 +557,26 @@ export function presentBrief(workout: Workout, baseUrl?: string) {
   return { ...rest, ...(baseUrl ? urls(workout, baseUrl) : {}) };
 }
 
-type CardWorkout = ReturnType<typeof present> & { url: string };
-
-/**
- * What the card draws, one shape per kind of answer. Every tool has a card: a host that
- * renders MCP Apps draws it from the result's `_meta`, and the model reads only the
- * result. See docs/mcp.md.
- */
-export type View = { open_url: string } & (
-  | { kind: 'workouts'; workouts: CardWorkout[]; notes?: unknown[]; message?: string }
-  | { kind: 'deleted'; workout: { id: string; date: string; name: string; sport: string } }
-  | { kind: 'note'; note: unknown; deleted?: boolean }
-  | { kind: 'file'; filename: string; bytes: number; workout: { name: string; date: string; sport: string } }
-  | { kind: 'stats'; workout: CardWorkout | null; stats: unknown }
-  | { kind: 'document'; title: string; markdown: string | null; purpose?: string; saved?: boolean }
-  | { kind: 'recordings'; listing: unknown }
-  | { kind: 'route'; route: unknown; points: Array<[number, number]> }
-);
-
 /** A result and what the card draws of it, which may be more than the model is sent. */
 class WithView {
   constructor(readonly result: unknown, readonly view: View) {}
 }
 
-/** Distributes over the union, so each kind keeps its own fields. */
-type ViewBody = View extends infer V ? (V extends View ? Omit<V, 'open_url'> : never) : never;
-
-/**
- * The dashboard, or a workout on it. Behind the athlete's own sign-in, so it works for
- * the one person who sees the card, and it is never in what the model reads.
- */
+/** Behind the athlete's sign-in, which suits the one person who sees a card. */
 const dashboard = (origin: string, workout?: Workout): string =>
   workout ? `${origin}/workout/${encodeURIComponent(workout.id)}` : `${origin}/`;
 
-const cardWorkout = (workout: Workout, origin: string): CardWorkout => ({
-  ...present(workout),
-  url: dashboard(origin, workout),
-});
+/** Rows in place of `steps` and `summary`, which say the same thing twice over. */
+const cardWorkout = (workout: Workout, origin: string): CardWorkout => {
+  const { steps, summary: _summary, ...rest } = present(workout);
+  return { ...rest, url: dashboard(origin, workout), rows: stepRows(resolveSteps(steps)) };
+};
 
 const viewed = (result: unknown, origin: string, body: ViewBody, about?: Workout): WithView =>
   new WithView(result, { ...body, open_url: dashboard(origin, about) } as View);
 
 /** A list links to the dashboard; an answer about one workout, to that workout. */
-const workoutsView = (result: unknown, workouts: Workout[], origin: string, extra: { notes?: unknown[]; message?: string } = {}) =>
+const workoutsView = (result: unknown, workouts: Workout[], origin: string, extra: { notes?: CardNote[]; message?: string } = {}) =>
   viewed(
     result,
     origin,
@@ -621,8 +600,7 @@ export async function callTool(
   user: User,
   origin: string,
 ): Promise<unknown> {
-  const out = await runTool(name, rawArgs, env, user, origin);
-  return out instanceof WithView ? out.result : out;
+  return (await runTool(name, rawArgs, env, user, origin)).result;
 }
 
 /** What MCP answers with: the result, and the card's data. */
@@ -633,16 +611,10 @@ export async function callToolWithView(
   user: User,
   origin: string,
 ): Promise<{ result: unknown; view: View }> {
-  const out = await runTool(name, rawArgs, env, user, origin);
-  if (!(out instanceof WithView)) throw new Error(`tool ${name} drew no card`);
-  return { result: out.result, view: out.view };
+  return await runTool(name, rawArgs, env, user, origin);
 }
 
-/**
- * `origin` is only ever used to build a link a caller can follow, which
- * `list_recorded_workouts` is the one tool to return — see docs/mcp.md — because what it
- * points at is signed rather than credential-bound.
- */
+/** `origin` builds the card's links, and the signed ones docs/mcp.md allows in a result. */
 async function runTool(
   name: string,
   rawArgs: unknown,

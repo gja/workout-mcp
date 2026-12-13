@@ -907,8 +907,8 @@ describe('the card (MCP Apps)', () => {
     };
     const id = result.structuredContent.id as string;
     expect(card.kind).toBe('workouts');
-    expect(card.workouts[0]).toMatchObject({ id, name: '8x400m', steps: workout.steps, url: `${BASE}/workout/${id}` });
-    expect(card.workouts[0].summary).toContain('8x');
+    expect(card.workouts[0]).toMatchObject({ id, name: '8x400m', url: `${BASE}/workout/${id}` });
+    expect(card.workouts[0].rows).toHaveLength(2);
     expect(card.open_url).toBe(`${BASE}/workout/${id}`);
   });
 
@@ -937,6 +937,21 @@ describe('the card (MCP Apps)', () => {
       workout: { id, name: '8x400m' },
       open_url: `${BASE}/`,
     });
+  });
+
+  it('draws a route as its thinned line, and a workout as structured rows', async () => {
+    const route = await view('plan_route', {
+      waypoints: [{ lat: 31.635809, lon: 74.878612 }, { lat: 31.6400086, lon: 74.8782558 }],
+      name: 'Bagh',
+    });
+    expect(route).toMatchObject({ kind: 'route', route: { name: 'Bagh', gpx_url: expect.any(String) } });
+    expect((route.points as unknown[]).length).toBeGreaterThan(1);
+
+    const created = await view('create_workout', workout);
+    expect((created.workouts as Array<{ rows: unknown }>)[0].rows).toEqual([
+      { kind: 'step', label: 'Warmup', intensity: 'warmup', duration: '10:00', targets: [] },
+      { kind: 'repeat', times: 8, rows: [expect.objectContaining({ kind: 'step', label: 'Fast', duration: '400 m' })] },
+    ]);
   });
 
   it('carries no view over REST', async () => {

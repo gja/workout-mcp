@@ -6,8 +6,8 @@ declare module '*.md' {
   export default content;
 }
 
-// An MCP Apps view, served whole from resources/read. See docs/mcp.md.
-declare module '*.view.html' {
+// An MCP Apps view with its script bundled in by `vite-markdown.ts`; the query keeps it from the Cloudflare plugin's raw-HTML rule.
+declare module '*.view.html?view' {
   const content: string;
   export default content;
 }
