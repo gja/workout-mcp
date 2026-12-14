@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm test        # vite build, then vitest run
+npm test        # npm run build (the card, then vite build), then vitest run
 npm run typecheck
 ```
 

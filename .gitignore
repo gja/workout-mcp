@@ -4,6 +4,8 @@ worker-configuration.d.ts
 .dev.vars
 .DS_Store
 dist/
+# Written by scripts/build-card.mjs on every build.
+src/views/card.html
 
 # Xcode
 ios/**/xcuserdata/
