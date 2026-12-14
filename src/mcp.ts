@@ -15,7 +15,7 @@ import { ONBOARDING, promptMessages } from './prompts';
 import { SKILLS_EXTENSION, findSkill, listResources, listSkills, readResource } from './skills';
 import { Unavailable } from './errors';
 import { TOOLS, callToolWithView, isCallerError } from './tools';
-import CARD from './views/card.view.html?view';
+import CARD from './views/card.html';
 import { VIEW_KEY } from './views/types';
 import type { Env, User } from './db';
 

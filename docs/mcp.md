@@ -124,12 +124,18 @@ changes. One card, drawn per `kind`:
 
 Every tool names `ui://workout-mcp/card.html` in its `_meta.ui.resourceUri` (and the flat
 `ui/resourceUri` older hosts read). `resources/read` serves that page as
-`text/html;profile=mcp-app`: `src/views/card.view.html` with `src/views/card.ts` bundled into
-it at build time by `vite-markdown.ts`, under a CSP that allows no network, because it fetches
-nothing — the route is drawn without map tiles for that reason. The script formats with the
-dashboard's own `src/client/format.ts`, so a card and the dashboard read the same, and both
-sides compile against the shape in `src/views/types.ts`. It is imported with a `?view` query
-because the Cloudflare plugin would otherwise take any `.html` import as raw text. The host hands it the tool result over `postMessage`, and it takes the
+`text/html;profile=mcp-app`, under a CSP that allows no network, because it fetches nothing —
+the route is drawn without map tiles for that reason. The script formats with the dashboard's
+own `src/client/format.ts`, so a card and the dashboard read the same, and both sides compile
+against the shape in `src/views/types.ts`.
+
+**The page is built before the Worker is.** `npm run build` first runs
+`scripts/build-card.mjs`, which bundles `src/views/card.ts` into `src/views/card.template.html`
+and writes the result to `src/views/card.html` (ignored by git). The Worker imports that as a
+plain `.html` file, which both of its bundlers load as text — the same two-bundler constraint
+[context.md](context.md#the-built-in-library) describes for markdown. Bundling inside the
+import instead, with a Vite plugin, passed every test and failed on deploy: Workers Builds runs
+`wrangler deploy`, whose esbuild never sees a Vite plugin. The host hands it the tool result over `postMessage`, and it takes the
 host's theme from `ui/initialize`. A refused call is drawn as its message.
 
 **The card's data travels in the result's `_meta`, under `workout-mcp/view`**, which a host
