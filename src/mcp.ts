@@ -14,7 +14,7 @@ import {
 import { ONBOARDING, promptMessages } from './prompts';
 import { SKILLS_EXTENSION, findSkill, listResources, listSkills, readResource } from './skills';
 import { Unavailable } from './errors';
-import { TOOLS, callToolWithView, isCallerError } from './tools';
+import { CARDLESS_TOOLS, TOOLS, callToolWithView, isCallerError } from './tools';
 import CARD from './views/card.html';
 import { VIEW_KEY } from './views/types';
 import type { Env, User } from './db';
@@ -80,7 +80,7 @@ const schemaFor = (tool: (typeof TOOLS)[number]) => {
  */
 const skillsCacheHint = (era: 'legacy' | 'modern') => (era === 'modern' ? CACHE_HINT : {});
 
-/** MCP Apps: every tool names this card, drawn from the result's `_meta[VIEW_KEY]`. See docs/mcp.md. */
+/** MCP Apps: every tool but `CARDLESS_TOOLS` names this card, drawn from the result's `_meta[VIEW_KEY]`. See docs/mcp.md. */
 const CARD_URI = 'ui://workout-mcp/card.html';
 const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 // The nested key is the spec's; the flat one is what hosts read before it settled.
@@ -115,7 +115,7 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
         description: tool.description,
         annotations: tool.annotations,
         inputSchema: schemaFor(tool),
-        _meta: VIEW_META,
+        ...(CARDLESS_TOOLS.has(tool.name) ? {} : { _meta: VIEW_META }),
       },
       async (args) => {
         try {
@@ -126,7 +126,7 @@ function buildServer(env: Env, user: User, origin: string, era: 'legacy' | 'mode
             content: [{ type: 'text' as const, text: JSON.stringify(result) }],
             structuredContent: result as Record<string, unknown>,
             // Never put in front of the model, so a card can draw more than the answer says.
-            _meta: { [VIEW_KEY]: view },
+            ...(view ? { _meta: { [VIEW_KEY]: view } } : {}),
           };
         } catch (error) {
           // A tool that refused its input is a successful call carrying

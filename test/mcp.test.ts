@@ -1,7 +1,7 @@
 import { SELF, env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { listPrompts } from '../src/prompts';
-import { TOOLS } from '../src/tools';
+import { CARDLESS_TOOLS, TOOLS } from '../src/tools';
 import { shiftDate, today } from '../src/units';
 import { mcpEnvelope, resetDatabase, seedUser } from './helpers';
 
@@ -867,21 +867,24 @@ describe('the card (MCP Apps)', () => {
   type CallResult = {
     isError?: boolean;
     structuredContent: Record<string, unknown>;
-    _meta: { 'workout-mcp/view': Record<string, unknown> & { kind: string; open_url: string } };
+    _meta?: { 'workout-mcp/view': Record<string, unknown> & { kind: string; open_url: string } };
   };
   const call = async (name: string, args: unknown = {}): Promise<CallResult> => {
     const result = (await rpc('tools/call', { name, arguments: args })).result as CallResult;
     expect(result.isError, JSON.stringify(result)).toBeFalsy();
     return result;
   };
-  const view = async (name: string, args: unknown = {}) => (await call(name, args))._meta['workout-mcp/view'];
+  const view = async (name: string, args: unknown = {}) => (await call(name, args))._meta!['workout-mcp/view'];
 
-  it('names the card on every tool', async () => {
+  it('names the card on every tool but the instruction ones', async () => {
     const { tools } = (await rpc('tools/list')).result as {
       tools: Array<{ name: string; _meta?: { ui?: { resourceUri?: string } } }>;
     };
     expect(tools).toHaveLength(TOOLS.length);
-    for (const tool of tools) expect(tool._meta?.ui?.resourceUri, tool.name).toBe(URI);
+    for (const tool of tools) {
+      expect(tool._meta?.ui?.resourceUri, tool.name).toBe(CARDLESS_TOOLS.has(tool.name) ? undefined : URI);
+    }
+    expect(CARDLESS_TOOLS).toContain('get_scheduling_instructions');
   });
 
   it('serves the card as an MCP App, listed beside the skill', async () => {
@@ -900,7 +903,7 @@ describe('the card (MCP Apps)', () => {
     const result = await call('create_workout', workout);
     expect(result.structuredContent).not.toHaveProperty('steps');
 
-    const card = result._meta['workout-mcp/view'] as unknown as {
+    const card = result._meta!['workout-mcp/view'] as unknown as {
       kind: string;
       open_url: string;
       workouts: Array<Record<string, unknown>>;
@@ -921,13 +924,13 @@ describe('the card (MCP Apps)', () => {
       filename: expect.stringMatching(/\.fit$/),
       workout: { name: '8x400m' },
     });
-    expect(await view('get_workout_library')).toMatchObject({ kind: 'document', title: expect.any(String) });
-    expect(await view('get_onboarding_instructions')).toMatchObject({ kind: 'document', title: 'Getting started' });
-    expect(await view('update_context', { kind: 'current-plan', markdown: '# Plan' })).toMatchObject({
-      kind: 'document',
-      markdown: '# Plan',
-      saved: true,
-    });
+    for (const [name, args] of [
+      ['get_workout_library', {}],
+      ['get_onboarding_instructions', {}],
+      ['update_context', { kind: 'current-plan', markdown: '# Plan' }],
+    ] as const) {
+      expect((await call(name, args))._meta?.['workout-mcp/view'], name).toBeUndefined();
+    }
 
     const note = await view('save_note', { date: DAY, end_date: DAY, text: 'Travelling' });
     expect(note).toMatchObject({ kind: 'note', note: { text: 'Travelling' } });

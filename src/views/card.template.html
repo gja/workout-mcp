@@ -74,17 +74,6 @@
   th { color: var(--muted); font-weight: 600; border-top: 0; }
   th:first-child, td:first-child { text-align: left; }
 
-  .doc { margin-top: 12px; font-size: 14px; line-height: 1.5; position: relative; }
-  .doc.clipped { max-height: 340px; overflow: hidden; }
-  .doc.clipped::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 60px;
-                        background: linear-gradient(transparent, var(--bg)); }
-  .doc h2, .doc h3, .doc h4 { margin: 14px 0 4px; line-height: 1.3; }
-  .doc h2 { font-size: 17px; } .doc h3 { font-size: 15px; } .doc h4 { font-size: 14px; }
-  .doc p { margin: 6px 0; }
-  .doc ul, .doc ol { margin: 6px 0; padding-left: 22px; }
-  .doc code { background: var(--raised); border-radius: 4px; padding: 0 4px; font-size: 13px; }
-  .doc pre { background: var(--raised); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12px; }
-
   .map { display: block; width: 100%; height: 220px; margin-top: 14px; border-radius: 12px; background: var(--raised); }
   .warn { font-size: 13px; color: var(--danger); margin: 8px 0 0; }
 
@@ -93,7 +82,6 @@
            padding: 12px 14px; cursor: pointer; }
   button.primary { background: var(--accent); color: var(--on-accent); }
   button.secondary { flex: none; background: var(--raised); color: var(--ink); white-space: nowrap; }
-  button.text { flex: none; background: none; color: var(--accent); padding: 8px 0 0; font-size: 14px; }
   .empty { color: var(--muted); font-size: 14px; padding: 12px; }
 </style>
 </head>
