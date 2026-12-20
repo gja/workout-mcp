@@ -559,8 +559,18 @@ export function presentBrief(workout: Workout, baseUrl?: string) {
 
 /** A result and what the card draws of it, which may be more than the model is sent. */
 class WithView {
-  constructor(readonly result: unknown, readonly view: View) {}
+  constructor(readonly result: unknown, readonly view?: View) {}
 }
+
+/**
+ * Tools with no card: what they return is instructions for the assistant, not something
+ * the athlete needs to see drawn beside the chat.
+ */
+export const CARDLESS_TOOLS: ReadonlySet<string> = new Set([
+  ...Object.keys(CONTEXT_READ_TOOLS),
+  'update_context',
+  'get_onboarding_instructions',
+]);
 
 /** Behind the athlete's sign-in, which suits the one person who sees a card. */
 const dashboard = (origin: string, workout?: Workout): string =>
@@ -610,7 +620,7 @@ export async function callToolWithView(
   env: Env,
   user: User,
   origin: string,
-): Promise<{ result: unknown; view: View }> {
+): Promise<{ result: unknown; view?: View }> {
   return await runTool(name, rawArgs, env, user, origin);
 }
 
@@ -627,8 +637,7 @@ async function runTool(
   // One tool per context document, all answered the same way. See src/context.ts.
   const contextKind = CONTEXT_READ_TOOLS[name];
   if (contextKind) {
-    const document = await context.readContext(env, user.id, contextKind);
-    return viewed(document, origin, documentView(document));
+    return new WithView(await context.readContext(env, user.id, contextKind));
   }
 
   switch (name) {
@@ -785,16 +794,11 @@ async function runTool(
         );
       }
       if (typeof args.markdown !== 'string') throw new ToolError('markdown is required');
-      const saved = await context.saveContext(env, user.id, args.kind, args.markdown);
-      return viewed(saved, origin, documentView(saved, true));
+      return new WithView(await context.saveContext(env, user.id, args.kind, args.markdown));
     }
 
     case 'get_onboarding_instructions':
-      return viewed({ markdown: ONBOARDING_INSTRUCTIONS }, origin, {
-        kind: 'document',
-        title: 'Getting started',
-        markdown: ONBOARDING_INSTRUCTIONS,
-      });
+      return new WithView({ markdown: ONBOARDING_INSTRUCTIONS });
 
     case 'list_recorded_workouts': {
       const listing = await recordings.list(env, user, recordings.parseQuery(args), origin);
@@ -811,14 +815,6 @@ async function runTool(
       throw new ToolError(`unknown tool "${name}"`);
   }
 }
-
-const documentView = (document: context.ContextDocument, saved = false): ViewBody => ({
-  kind: 'document',
-  title: document.label,
-  markdown: document.markdown,
-  purpose: document.purpose,
-  ...(saved ? { saved } : {}),
-});
 
 /** Caller-visible errors get a 400; everything else is ours. */
 export const isCallerError = (error: unknown): error is Error =>

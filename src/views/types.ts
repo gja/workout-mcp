@@ -32,7 +32,6 @@ export type View = { open_url: string } & (
   | { kind: 'note'; note: CardNote; deleted?: boolean }
   | { kind: 'file'; filename: string; bytes: number; workout: { name: string; date: string; sport: string } }
   | { kind: 'stats'; workout: CardWorkout | null; stats: unknown }
-  | { kind: 'document'; title: string; markdown: string | null; purpose?: string; saved?: boolean }
   | { kind: 'recordings'; listing: unknown }
   | { kind: 'route'; route: unknown; points: Array<[number, number]> }
 );

@@ -107,7 +107,7 @@ shape presentation; the server checks everything regardless.
 ## The card (MCP Apps)
 
 A host that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
-draws a card beside every tool's answer, ending in **Open in WorkoutsMCP**: the workout it is
+draws a card beside a tool's answer, ending in **Open in WorkoutsMCP**: the workout it is
 about, or the dashboard. A host that does not ignores it, and nothing else about the tools
 changes. One card, drawn per `kind`:
 
@@ -118,12 +118,13 @@ changes. One card, drawn per `kind`:
 | `note` | `save_note` | the note and its days |
 | `file` | `export_workout_fit` | the file's name and size, not its bytes |
 | `stats` | `get_workout_stats` | session totals and a lap table |
-| `document` | the context readers, `update_context`, `get_onboarding_instructions` | the Markdown, clipped when long |
 | `recordings` | `list_recorded_workouts` | the sessions, and the signed `.zip` |
 | `route` | `plan_route` | the line to scale, the turns, and the signed GPX |
 
-Every tool names `ui://workout-mcp/card.html` in its `_meta.ui.resourceUri` (and the flat
-`ui/resourceUri` older hosts read). `resources/read` serves that page as
+The context readers, `update_context` and `get_onboarding_instructions` have no card
+(`CARDLESS_TOOLS` in `src/tools.ts`): they return instructions for the assistant, which drawn
+beside the chat were noise to the athlete. Every other tool names `ui://workout-mcp/card.html`
+in its `_meta.ui.resourceUri` (and the flat `ui/resourceUri` older hosts read). `resources/read` serves that page as
 `text/html;profile=mcp-app`, under a CSP that allows no network, because it fetches nothing —
 the route is drawn without map tiles for that reason. The script formats with the dashboard's
 own `src/client/format.ts`, so a card and the dashboard read the same, and both sides compile

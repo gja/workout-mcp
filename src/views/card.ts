@@ -274,90 +274,6 @@ function stats(view: ViewOf<'stats'>) {
   return actions(card, view.open_url);
 }
 
-// ---- Documents: a small Markdown reader, building nodes rather than HTML ----
-
-function inline(text: string, into: HTMLElement) {
-  let at = 0;
-  for (const match of text.matchAll(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g)) {
-    const index = match.index ?? 0;
-    if (index > at) into.append(text.slice(at, index));
-    const token = match[0];
-    if (token.startsWith('**')) into.append(el('strong', '', token.slice(2, -2)));
-    else if (token.startsWith('`')) into.append(el('code', '', token.slice(1, -1)));
-    else into.append(el('em', '', token.slice(1, -1)));
-    at = index + token.length;
-  }
-  if (at < text.length) into.append(text.slice(at));
-  return into;
-}
-
-function markdown(source: string) {
-  const doc = el('div', 'doc');
-  const lines = source.replace(/\r/g, '').split('\n');
-  let paragraph: string[] = [];
-  let list: HTMLUListElement | HTMLOListElement | null = null;
-  const flush = () => {
-    if (paragraph.length) doc.append(inline(paragraph.join(' '), el('p')));
-    paragraph = [];
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith('```')) {
-      flush();
-      list = null;
-      const code: string[] = [];
-      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
-      doc.append(el('pre', '', code.join('\n')));
-      continue;
-    }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const item = /^\s*(?:([-*+])|\d+[.)])\s+(.*)$/.exec(line);
-    if (heading) {
-      flush();
-      list = null;
-      const level = Math.min(4, heading[1].length + 1) as 2 | 3 | 4;
-      doc.append(inline(heading[2], el(`h${level}`)));
-    } else if (item) {
-      flush();
-      const tag = item[1] ? 'ul' : 'ol';
-      if (!list || list.tagName.toLowerCase() !== tag) doc.append((list = el(tag)));
-      list.append(inline(item[2], el('li')));
-    } else if (!line.trim()) {
-      flush();
-      list = null;
-    } else {
-      list = null;
-      paragraph.push(line.trim());
-    }
-  }
-  flush();
-  return doc;
-}
-
-function documentCard(view: ViewOf<'document'>) {
-  const card = shell(`📄 ${view.title}`, view.purpose);
-  if (view.saved) card.append(el('span', 'pill done', '✓ Saved'));
-  if (!view.markdown?.trim()) {
-    card.append(el('p', 'notes', 'Not written yet.'));
-    return actions(card, view.open_url);
-  }
-  // A document that opens by repeating the card's title says it once.
-  const opening = /^#\s+(.*)\n?/.exec(view.markdown);
-  const doc = markdown(opening && opening[1].trim() === view.title ? view.markdown.slice(opening[0].length) : view.markdown);
-  card.append(doc);
-  // Measured once drawn: only a long one is clipped behind a toggle.
-  requestAnimationFrame(() => {
-    if (doc.scrollHeight <= 380) return;
-    doc.classList.add('clipped');
-    const more = el('button', 'text', 'Show more');
-    more.addEventListener('click', () => {
-      more.textContent = doc.classList.toggle('clipped') ? 'Show more' : 'Show less';
-    });
-    doc.after(more);
-  });
-  return actions(card, view.open_url);
-}
-
 // ---- Recordings ----
 
 type Listing = {
@@ -461,7 +377,6 @@ function draw(view: View): HTMLElement | HTMLElement[] {
     case 'note': return note(view);
     case 'file': return file(view);
     case 'stats': return stats(view);
-    case 'document': return documentCard(view);
     case 'recordings': return recordings(view);
     case 'route': return route(view);
   }
